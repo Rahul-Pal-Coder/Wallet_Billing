@@ -1,0 +1,137 @@
+from decimal import Decimal
+
+import django.core.validators
+import django.db.models.deletion
+from django.conf import settings
+from django.db import migrations, models
+
+
+class Migration(migrations.Migration):
+    initial = True
+
+    dependencies = [
+        migrations.swappable_dependency(settings.AUTH_USER_MODEL),
+    ]
+
+    operations = [
+        migrations.CreateModel(
+            name="ConsultationSession",
+            fields=[
+                ("id", models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")),
+                (
+                    "status",
+                    models.CharField(
+                        choices=[
+                            ("unassigned", "Unassigned"),
+                            ("assigned", "Assigned"),
+                            ("accepted_by_provider", "Accepted by Provider"),
+                            ("in_progress", "In Progress"),
+                            ("completed", "Completed"),
+                            ("cancelled", "Cancelled"),
+                        ],
+                        db_index=True,
+                        default="unassigned",
+                        max_length=32,
+                    ),
+                ),
+                (
+                    "per_minute_cost",
+                    models.DecimalField(
+                        decimal_places=2,
+                        max_digits=10,
+                        validators=[django.core.validators.MinValueValidator(Decimal("0.01"))],
+                    ),
+                ),
+                ("topic", models.CharField(blank=True, max_length=255)),
+                ("assigned_at", models.DateTimeField(blank=True, null=True)),
+                ("accepted_at", models.DateTimeField(blank=True, null=True)),
+                ("started_at", models.DateTimeField(blank=True, null=True)),
+                ("ended_at", models.DateTimeField(blank=True, null=True)),
+                (
+                    "ended_by",
+                    models.CharField(
+                        blank=True,
+                        choices=[("user", "User"), ("provider", "Provider"), ("system", "System")],
+                        max_length=16,
+                        null=True,
+                    ),
+                ),
+                ("end_reason", models.CharField(blank=True, max_length=255)),
+                ("billed_minutes", models.PositiveIntegerField(default=0)),
+                ("billable_seconds", models.PositiveIntegerField(default=0)),
+                ("total_billed", models.DecimalField(decimal_places=2, default=Decimal("0.00"), max_digits=12)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                ("updated_at", models.DateTimeField(auto_now=True)),
+                (
+                    "provider",
+                    models.ForeignKey(
+                        blank=True,
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="provider_sessions",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+                (
+                    "user",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="client_sessions",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+            ],
+            options={
+                "ordering": ["-created_at", "-id"],
+            },
+        ),
+        migrations.CreateModel(
+            name="SessionBillingRecord",
+            fields=[
+                ("id", models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")),
+                ("minute_number", models.PositiveIntegerField()),
+                ("amount", models.DecimalField(decimal_places=2, max_digits=10)),
+                ("billed_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "session",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="billing_records",
+                        to="billing_sessions.consultationsession",
+                    ),
+                ),
+            ],
+            options={
+                "ordering": ["minute_number"],
+            },
+        ),
+        migrations.AddConstraint(
+            model_name="consultationsession",
+            constraint=models.UniqueConstraint(
+                condition=models.Q(("status", "in_progress")),
+                fields=("user",),
+                name="unique_active_session_per_user",
+            ),
+        ),
+        migrations.AddConstraint(
+            model_name="consultationsession",
+            constraint=models.CheckConstraint(
+                condition=models.Q(("total_billed__gte", Decimal("0.00"))),
+                name="session_total_billed_non_negative",
+            ),
+        ),
+        migrations.AddConstraint(
+            model_name="consultationsession",
+            constraint=models.CheckConstraint(
+                condition=models.Q(("per_minute_cost__gt", Decimal("0.00"))),
+                name="session_per_minute_cost_positive",
+            ),
+        ),
+        migrations.AddConstraint(
+            model_name="sessionbillingrecord",
+            constraint=models.UniqueConstraint(
+                fields=("session", "minute_number"),
+                name="unique_minute_charge_per_session",
+            ),
+        ),
+    ]
